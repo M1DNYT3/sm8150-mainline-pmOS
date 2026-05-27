@@ -618,8 +618,19 @@ static int smb_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		return smb_get_current_limit(chip, &val->intval);
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
-		return smb_get_iio_chan(chip, chip->usb_in_i_chan,
-					 &val->intval);
+		ret = smb_get_iio_chan(chip, chip->usb_in_i_chan,
+				       &val->intval);
+		if (ret >= 0) {
+			/*
+			 * PM8150B USBIN_I reports the voltage across the input
+			 * current sense path. In buck mode the scale is 0.2 V/A.
+			 */
+			if (chip->gen == SMB5)
+				val->intval *= 5;
+
+			return 0;
+		}
+		return ret;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		ret = smb_get_iio_chan(chip, chip->usb_in_v_chan,
 					 &val->intval);
