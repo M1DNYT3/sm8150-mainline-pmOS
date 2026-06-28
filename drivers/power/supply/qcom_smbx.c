@@ -141,7 +141,6 @@ enum smb_generation {
 #define USBIN_CONT_AICL_THRESHOLD_CFG			0x384
 #define USBIN_CONT_AICL_THRESHOLD_CFG_MASK		GENMASK(5, 0)
 
-#define ICL_STATUS(smb)					(SMB_REG_OFFSET(smb) + 0x07)
 #define INPUT_CURRENT_LIMIT_MASK			GENMASK(7, 0)
 
 #define POWER_PATH_STATUS(smb)				(SMB_REG_OFFSET(smb) + 0x0B)
@@ -197,8 +196,9 @@ enum smb_generation {
 #define DCP_CURRENT_UA					1500000
 #define CURRENT_MAX_UA					DCP_CURRENT_UA
 
-/* pmi8998 registers represent current in increments of 1/40th of an amp */
-#define CURRENT_SCALE_FACTOR				25000
+/* SMB2 and SMB5 use different units for current-limit registers. */
+#define SMB2_CURRENT_SCALE_FACTOR			25000
+#define SMB5_CURRENT_SCALE_FACTOR			50000
 /* clang-format on */
 
 enum charger_status {
@@ -268,6 +268,17 @@ static enum power_supply_property smb_properties[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_USB_TYPE,
 };
+
+static unsigned int smb_current_scale_factor(struct smb_chip *chip)
+{
+	return chip->gen == SMB5 ? SMB5_CURRENT_SCALE_FACTOR :
+				   SMB2_CURRENT_SCALE_FACTOR;
+}
+
+static unsigned int smb_icl_status(struct smb_chip *chip)
+{
+	return SMB_REG_OFFSET(chip) + (chip->gen == SMB5 ? 0x08 : 0x07);
+}
 
 static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
 {
@@ -411,10 +422,10 @@ static int smb_get_prop_status(struct smb_chip *chip, int *val)
 static inline int smb_get_current_limit(struct smb_chip *chip,
 					 unsigned int *val)
 {
-	int rc = regmap_read(chip->regmap, chip->base + ICL_STATUS(chip), val);
+	int rc = regmap_read(chip->regmap, chip->base + smb_icl_status(chip), val);
 
 	if (rc >= 0)
-		*val *= CURRENT_SCALE_FACTOR;
+		*val *= smb_current_scale_factor(chip);
 	return rc;
 }
 
@@ -427,7 +438,7 @@ static int smb_set_current_limit(struct smb_chip *chip, unsigned int val)
 			"Can't set current limit higher than 4800000uA");
 		return -EINVAL;
 	}
-	val_raw = val / CURRENT_SCALE_FACTOR;
+	val_raw = val / smb_current_scale_factor(chip);
 
 	return regmap_write(chip->regmap, chip->base + USBIN_CURRENT_LIMIT_CFG,
 			    val_raw);
@@ -607,8 +618,19 @@ static int smb_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		return smb_get_current_limit(chip, &val->intval);
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
-		return smb_get_iio_chan(chip, chip->usb_in_i_chan,
-					 &val->intval);
+		ret = smb_get_iio_chan(chip, chip->usb_in_i_chan,
+				       &val->intval);
+		if (ret >= 0) {
+			/*
+			 * PM8150B USBIN_I reports the voltage across the input
+			 * current sense path. In buck mode the scale is 0.2 V/A.
+			 */
+			if (chip->gen == SMB5)
+				val->intval *= 5;
+
+			return 0;
+		}
+		return ret;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		ret = smb_get_iio_chan(chip, chip->usb_in_v_chan,
 					 &val->intval);
@@ -804,7 +826,7 @@ static const struct smb_init_register smb5_init_seq[] = {
 	 */
 	{ .addr = FAST_CHARGE_CURRENT_CFG,
 	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
-	  .val = 1950000 / CURRENT_SCALE_FACTOR },
+	  .val = 1950000 / SMB5_CURRENT_SCALE_FACTOR },
 };
 
 /* Init sequence derived from vendor downstream driver */
@@ -898,7 +920,7 @@ static const struct smb_init_register smb2_init_seq[] = {
 	 */
 	{ .addr = PRE_CHARGE_CURRENT_CFG,
 	  .mask = PRE_CHARGE_CURRENT_SETTING_MASK,
-	  .val = 500000 / CURRENT_SCALE_FACTOR },
+	  .val = 500000 / SMB2_CURRENT_SCALE_FACTOR },
 };
 
 struct smb_match_data pmi8998_match_data = {
@@ -1090,7 +1112,7 @@ static int smb_probe(struct platform_device *pdev)
 	 * reporting.
 	 */
 	rc = regmap_write(chip->regmap, chip->base + FAST_CHARGE_CURRENT_CFG,
-			  1950000 / CURRENT_SCALE_FACTOR);
+			  1950000 / smb_current_scale_factor(chip));
 	if (rc < 0)
 		return dev_err_probe(chip->dev, rc,
 				     "Couldn't write fast charge current cfg");
