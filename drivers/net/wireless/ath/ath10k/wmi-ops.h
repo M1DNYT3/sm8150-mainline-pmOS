@@ -230,6 +230,8 @@ struct wmi_ops {
 					   u32 input, u32 pull_type, u32 intr_mode);
 
 	struct sk_buff *(*gen_gpio_output)(struct ath10k *ar, u32 gpio_num, u32 set);
+
+	int (*soc_set_hw_mode)(struct ath10k *ar, u32 hw_mode_idx);
 };
 
 int ath10k_wmi_cmd_send(struct ath10k *ar, struct sk_buff *skb, u32 cmd_id);
@@ -1706,5 +1708,12 @@ ath10k_wmi_set_per_peer_per_tid_cfg(struct ath10k *ar,
 
 	return ath10k_wmi_cmd_send(ar, skb,
 				   ar->wmi.cmd->per_peer_per_tid_config_cmdid);
+}
+
+static inline int ath10k_wmi_soc_set_hw_mode(struct ath10k *ar, u32 hw_mode_idx)
+{
+	if (!ar->wmi.ops->soc_set_hw_mode)
+		return -EOPNOTSUPP;
+	return ar->wmi.ops->soc_set_hw_mode(ar, hw_mode_idx);
 }
 #endif

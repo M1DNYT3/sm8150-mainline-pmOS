@@ -9584,6 +9584,8 @@ int ath10k_wmi_attach(struct ath10k *ar)
 	init_completion(&ar->wmi.unified_ready);
 	init_completion(&ar->wmi.barrier);
 	init_completion(&ar->wmi.radar_confirm);
+	init_completion(&ar->wmi.hw_mode_done);
+	ar->wmi.preferred_hw_mode = -1;
 
 	INIT_WORK(&ar->svc_rdy_work, ath10k_wmi_event_service_ready_work);
 	INIT_WORK(&ar->radar_confirmation_work,

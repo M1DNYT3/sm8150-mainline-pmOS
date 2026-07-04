@@ -3234,6 +3234,24 @@ int ath10k_core_start(struct ath10k *ar, enum ath10k_firmware_mode mode,
 		goto err_hif_stop;
 	}
 
+	/* Gated to SNOC deliberately: WCN3990 parses hw modes but forces
+	 * preferred_hw_mode = -1 (TZ pre-configures the mode; a set_hw_mode
+	 * here wedges vdev_start, see svc_rdy_ext handler). Other TLV
+	 * firmware is left untouched until someone can test it.
+	 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC &&
+	    ar->wmi.preferred_hw_mode >= 0 && mode == ATH10K_FIRMWARE_MODE_NORMAL) {
+		reinit_completion(&ar->wmi.hw_mode_done);
+		status = ath10k_wmi_soc_set_hw_mode(ar, ar->wmi.preferred_hw_mode);
+		if (status) {
+			ath10k_warn(ar, "failed to send set_hw_mode: %d\n", status);
+			goto err_hif_stop;
+		}
+		if (!wait_for_completion_timeout(&ar->wmi.hw_mode_done,
+						 WMI_SERVICE_READY_TIMEOUT_HZ))
+			ath10k_warn(ar, "hw mode set timed out, continuing\n");
+	}
+
 	status = ath10k_core_compat_services(ar);
 	if (status) {
 		ath10k_err(ar, "compat services failed: %d\n", status);

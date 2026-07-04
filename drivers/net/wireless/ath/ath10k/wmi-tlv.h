@@ -67,6 +67,8 @@ enum wmi_tlv_grp_id {
 	WMI_TLV_GRP_IPA,
 	WMI_TLV_GRP_MDNS_OFL,
 	WMI_TLV_GRP_SAP_OFL,
+	WMI_TLV_GRP_OCB,           /* 0x31 */
+	WMI_TLV_GRP_SOC,           /* 0x32 */
 };
 
 enum wmi_tlv_cmd_id {
@@ -291,6 +293,8 @@ enum wmi_tlv_cmd_id {
 	WMI_TLV_MDNS_SET_RESPONSE_CMDID,
 	WMI_TLV_MDNS_GET_STATS_CMDID,
 	WMI_TLV_SAP_OFL_ENABLE_CMDID = WMI_TLV_CMD(WMI_TLV_GRP_SAP_OFL),
+	WMI_TLV_SOC_SET_PCL_CMDID = WMI_TLV_CMD(WMI_TLV_GRP_SOC),
+	WMI_TLV_SOC_SET_HW_MODE_CMDID,
 };
 
 enum wmi_tlv_event_id {
@@ -308,6 +312,7 @@ enum wmi_tlv_event_id {
 	WMI_TLV_DFS_RADAR_EVENTID,
 	WMI_TLV_PDEV_L1SS_TRACK_EVENTID,
 	WMI_TLV_PDEV_TEMPERATURE_EVENTID,
+	WMI_TLV_SERVICE_READY_EXT_EVENTID,                /* 0x4009 */
 	WMI_TLV_VDEV_START_RESP_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_VDEV),
 	WMI_TLV_VDEV_STOPPED_EVENTID,
 	WMI_TLV_VDEV_INSTALL_KEY_COMPLETE_EVENTID,
@@ -403,6 +408,7 @@ enum wmi_tlv_event_id {
 	WMI_TLV_MDNS_STATS_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_MDNS_OFL),
 	WMI_TLV_SAP_OFL_ADD_STA_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_SAP_OFL),
 	WMI_TLV_SAP_OFL_DEL_STA_EVENTID,
+	WMI_TLV_SOC_SET_HW_MODE_RESP_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_SOC),
 };
 
 enum wmi_tlv_pdev_param {
@@ -2754,6 +2760,27 @@ struct wmi_tlv_wow_nlo_config_cmd {
 	 * connected_nlo_rssi_params cnlo_rssi_params;
 	 * connected_nlo_bss_band_rssi_pref cnlo_bss_band_rssi_pref[num_cnlo_band_pref];
 	 */
+} __packed;
+
+struct wmi_tlv_soc_hw_mode_caps {
+	__le32 num_hw_modes;
+	__le32 num_chainmask_tables;
+} __packed;
+
+struct wmi_tlv_hw_mode_caps {
+	__le32 hw_mode_id;
+	__le32 phy_id_map;
+	__le32 hw_mode_config_type;
+} __packed;
+
+#define WMI_TLV_HW_MODE_SINGLE		0
+#define WMI_TLV_HW_MODE_DBS		1
+#define WMI_TLV_HW_MODE_SBS_PASSIVE	2
+#define WMI_TLV_HW_MODE_SBS		3
+#define WMI_TLV_HW_MODE_DBS_OR_SBS	5
+
+struct wmi_tlv_soc_set_hw_mode_cmd {
+	__le32 hw_mode_index;
 } __packed;
 
 struct wmi_tlv_mgmt_tx_cmd {

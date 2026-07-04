@@ -213,6 +213,9 @@ struct ath10k_wmi {
 	u32 num_mem_chunks;
 	u32 rx_decap_mode;
 	struct ath10k_mem_chunk mem_chunks[WMI_MAX_MEM_REQS];
+
+	s32 preferred_hw_mode;
+	struct completion hw_mode_done;
 };
 
 struct ath10k_fw_stats_peer {

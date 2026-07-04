@@ -628,6 +628,149 @@ static int ath10k_wmi_tlv_event_peer_delete_resp(struct ath10k *ar,
 	return 0;
 }
 
+struct wmi_tlv_svc_rdy_ext_parse {
+	const struct wmi_tlv_soc_hw_mode_caps *soc_hw_mode_caps;
+	bool hw_mode_caps_done;
+	u32 num_hw_modes;
+	s32 preferred_hw_mode;
+	s32 fallback_hw_mode;
+};
+
+static int ath10k_wmi_tlv_svc_rdy_ext_hw_mode_parse(struct ath10k *ar,
+						     u16 tag, u16 len,
+						     const void *ptr, void *data)
+{
+	struct wmi_tlv_svc_rdy_ext_parse *svc = data;
+	const struct wmi_tlv_hw_mode_caps *caps;
+	u32 mode_id, mode_type;
+
+	if (tag != WMI_TLV_TAG_STRUCT_HW_MODE_CAPABILITIES)
+		return 0;
+
+	if (len < sizeof(*caps))
+		return -EPROTO;
+
+	caps = ptr;
+	mode_id = __le32_to_cpu(caps->hw_mode_id);
+	mode_type = __le32_to_cpu(caps->hw_mode_config_type);
+
+	ath10k_dbg(ar, ATH10K_DBG_WMI,
+		   "wmi service_ready_ext hw_mode id=%u phy_id_map=0x%x type=%u\n",
+		   mode_id, __le32_to_cpu(caps->phy_id_map), mode_type);
+
+	if (svc->preferred_hw_mode < 0 && mode_type == WMI_TLV_HW_MODE_SINGLE)
+		svc->preferred_hw_mode = mode_id;
+
+	/* Keep the first non-DBS mode as fallback for chips that advertise
+	 * no SINGLE mode.  DBS (type=1) requires two independent PHYs; skip
+	 * it so we don't request a mode that stalls on a single-PHY chip.
+	 */
+	if (svc->fallback_hw_mode < 0 && mode_type != WMI_TLV_HW_MODE_DBS)
+		svc->fallback_hw_mode = mode_id;
+
+	return 0;
+}
+
+static int ath10k_wmi_tlv_svc_rdy_ext_parse(struct ath10k *ar, u16 tag, u16 len,
+					     const void *ptr, void *data)
+{
+	struct wmi_tlv_svc_rdy_ext_parse *svc = data;
+	int ret;
+
+	switch (tag) {
+	case WMI_TLV_TAG_STRUCT_SOC_MAC_PHY_HW_MODE_CAPS:
+		if (len < sizeof(*svc->soc_hw_mode_caps))
+			return -EPROTO;
+		svc->soc_hw_mode_caps = ptr;
+		svc->num_hw_modes = __le32_to_cpu(svc->soc_hw_mode_caps->num_hw_modes);
+		break;
+	case WMI_TLV_TAG_ARRAY_STRUCT:
+		if (!svc->soc_hw_mode_caps || svc->hw_mode_caps_done)
+			break;
+		svc->hw_mode_caps_done = true;
+		ret = ath10k_wmi_tlv_iter(ar, ptr, len,
+					  ath10k_wmi_tlv_svc_rdy_ext_hw_mode_parse, svc);
+		if (ret)
+			return ret;
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+
+static void ath10k_wmi_tlv_event_svc_rdy_ext(struct ath10k *ar,
+					      struct sk_buff *skb)
+{
+	struct wmi_tlv_svc_rdy_ext_parse svc = {
+		.preferred_hw_mode = -1,
+		.fallback_hw_mode = -1,
+	};
+	int ret;
+
+	ret = ath10k_wmi_tlv_iter(ar, skb->data, skb->len,
+				  ath10k_wmi_tlv_svc_rdy_ext_parse, &svc);
+	if (ret) {
+		ath10k_warn(ar, "failed to parse svc_rdy_ext tlv: %d\n", ret);
+		return;
+	}
+
+	if (svc.preferred_hw_mode < 0 && svc.fallback_hw_mode >= 0) {
+		svc.preferred_hw_mode = svc.fallback_hw_mode;
+		ath10k_dbg(ar, ATH10K_DBG_WMI,
+			   "wmi service_ready_ext no SINGLE hw_mode, using fallback mode %d\n",
+			   svc.preferred_hw_mode);
+	}
+
+	ath10k_dbg(ar, ATH10K_DBG_WMI,
+		   "wmi service_ready_ext num_hw_modes %u preferred_hw_mode %d\n",
+		   svc.num_hw_modes, svc.preferred_hw_mode);
+
+	/* SNOC/WCN3990 (use_tz): firmware is already initialized by TZ/modem
+	 * in the correct hw_mode before ath10k attaches. Sending
+	 * WMI_SOC_SET_HW_MODE_CMDID triggers a DBS manager hw_mode transition
+	 * in the firmware that never completes (HW_Mode_Pending_Bitmask stays
+	 * set), causing all subsequent WMI_VDEV_START requests to return
+	 * 0xFFFFFFFF. Skip set_hw_mode and let the firmware stay in its
+	 * TZ-configured state. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		ar->wmi.preferred_hw_mode = -1;
+	else
+		ar->wmi.preferred_hw_mode = svc.preferred_hw_mode;
+}
+
+static void ath10k_wmi_tlv_event_hw_mode_resp(struct ath10k *ar,
+					       struct sk_buff *skb)
+{
+	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi soc hw mode resp\n");
+	complete(&ar->wmi.hw_mode_done);
+}
+
+static int ath10k_wmi_tlv_soc_set_hw_mode(struct ath10k *ar, u32 hw_mode_idx)
+{
+	struct wmi_tlv_soc_set_hw_mode_cmd *cmd;
+	struct wmi_tlv *tlv;
+	struct sk_buff *skb;
+	void *ptr;
+	size_t len;
+
+	len = sizeof(*tlv) + sizeof(*cmd);
+	skb = ath10k_wmi_alloc_skb(ar, len);
+	if (!skb)
+		return -ENOMEM;
+
+	ptr = skb->data;
+	tlv = ptr;
+	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_SOC_SET_HW_MODE_CMD);
+	tlv->len = __cpu_to_le16(sizeof(*cmd));
+	cmd = (void *)tlv->value;
+	cmd->hw_mode_index = __cpu_to_le32(hw_mode_idx);
+
+	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi soc set hw mode idx %u\n", hw_mode_idx);
+
+	return ath10k_wmi_cmd_send(ar, skb, WMI_TLV_SOC_SET_HW_MODE_CMDID);
+}
+
 /***********/
 /* TLV ops */
 /***********/
@@ -763,6 +906,9 @@ static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 	case WMI_TLV_SERVICE_AVAILABLE_EVENTID_HL3X:
 		ath10k_wmi_event_service_available(ar, skb);
 		break;
+	case WMI_TLV_SERVICE_READY_EXT_EVENTID:
+		ath10k_wmi_tlv_event_svc_rdy_ext(ar, skb);
+		break;
 	case WMI_TLV_OFFLOAD_BCN_TX_STATUS_EVENTID:
 		ath10k_wmi_tlv_event_bcn_tx_status(ar, skb);
 		break;
@@ -796,8 +942,11 @@ static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 	case WMI_TLV_MGMT_TX_BUNDLE_COMPLETION_EVENTID:
 		ath10k_wmi_event_mgmt_tx_bundle_compl(ar, skb);
 		break;
+	case WMI_TLV_SOC_SET_HW_MODE_RESP_EVENTID:
+		ath10k_wmi_tlv_event_hw_mode_resp(ar, skb);
+		break;
 	default:
-		ath10k_dbg(ar, ATH10K_DBG_WMI, "Unknown eventid: %d\n", id);
+		ath10k_dbg(ar, ATH10K_DBG_WMI, "Unknown eventid: 0x%x\n", id);
 		break;
 	}
 
@@ -4702,6 +4851,7 @@ static const struct wmi_ops wmi_tlv_ops = {
 	.gen_vdev_spectral_enable = ath10k_wmi_tlv_op_gen_vdev_spectral_enable,
 	/* .gen_gpio_config not implemented */
 	/* .gen_gpio_output not implemented */
+	.soc_set_hw_mode = ath10k_wmi_tlv_soc_set_hw_mode,
 };
 
 static const struct wmi_peer_flags_map wmi_tlv_peer_flags_map = {
