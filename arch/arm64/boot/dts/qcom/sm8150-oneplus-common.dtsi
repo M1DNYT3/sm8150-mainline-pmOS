@@ -18,6 +18,38 @@
 / {
 	compatible = "qcom,sm8150-mtp", "qcom,sm8150";
 
+	aliases {
+		serial0 = &uart2;
+	};
+
+	chosen {
+		bootargs = "clk_ignore_unused pd_ignore_unused";
+		stdout-path = "serial0:115200n8";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "Volume keys";
+		autorepeat;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&volume_down_gpio &volume_up_gpio>;
+
+		vol-down {
+			label = "Volume down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&pm8150_gpios 7 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+
+		vol-up {
+			label = "Volume up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+	};
+
 	vph_pwr: vph-pwr-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "vph_pwr";
@@ -417,6 +449,28 @@
 	};
 };
 
+&pm8150_gpios {
+	volume_down_gpio: pm8998_gpio7 {
+		pinconf {
+			pins = "gpio7";
+			function = "normal";
+			input-enable;
+			bias-pull-up;
+			qcom,drive-strength = <0>;
+		};
+	};
+
+	volume_up_gpio: pm8998_gpio6 {
+		pinconf {
+			pins = "gpio6";
+			function = "normal";
+			input-enable;
+			bias-pull-up;
+			qcom,drive-strength = <0>;
+		};
+	};
+};
+
 &qupv3_id_1 {
 	status = "okay";
 };
@@ -538,6 +592,10 @@
 
 &usb_1_dwc3 {
 	dr_mode = "peripheral";
+};
+
+&uart2 {
+	status = "okay";
 };
 
 &wifi {
