@@ -65,6 +65,10 @@
 	};
 };
 
+&qupv3_id_2 {
+	status = "okay";
+};
+
 &i2c17 {
 	status = "okay";
 	clock-frequency = <400000>;
