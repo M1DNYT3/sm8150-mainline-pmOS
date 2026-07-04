@@ -313,7 +313,7 @@ static struct ce_pipe_config target_ce_config_wlan[] = {
 	/* CE7 used only by Host */
 	{
 		.pipenum = __cpu_to_le32(7),
-		.pipedir = __cpu_to_le32(4),
+		.pipedir = __cpu_to_le32(PIPEDIR_INOUT),
 		.nentries = __cpu_to_le32(0),
 		.nbytes_max = __cpu_to_le32(0),
 		.flags = __cpu_to_le32(CE_ATTR_FLAGS | CE_ATTR_DIS_INTR),

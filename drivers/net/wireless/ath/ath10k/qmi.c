@@ -473,15 +473,47 @@ ath10k_qmi_cfg_send_sync_msg(struct ath10k *ar,
 		req->svc_cfg[i].pipe_num = config->ce_svc_cfg[i].pipe_num;
 	}
 
-	req->shadow_reg_valid = 1;
-	if (config->num_shadow_reg_cfg >
-	    QMI_WLFW_MAX_NUM_SHADOW_REG_V01)
-		req->shadow_reg_len = QMI_WLFW_MAX_NUM_SHADOW_REG_V01;
-	else
-		req->shadow_reg_len = config->num_shadow_reg_cfg;
+	req->shadow_reg_valid = 0;
 
-	memcpy(req->shadow_reg, config->shadow_reg_cfg,
-	       sizeof(struct wlfw_shadow_reg_cfg_s_v01) * req->shadow_reg_len);
+	req->shadow_reg_v2_valid = 1;
+	if (config->num_shadow_reg_cfg > QMI_WLFW_MAX_SHADOW_REG_V2)
+		req->shadow_reg_v2_len = QMI_WLFW_MAX_SHADOW_REG_V2;
+	else
+		req->shadow_reg_v2_len = config->num_shadow_reg_cfg;
+	for (i = 0; i < req->shadow_reg_v2_len; i++) {
+		u32 ce_id = le16_to_cpu(config->shadow_reg_cfg[i].ce_id);
+		u32 reg_offset = le16_to_cpu(config->shadow_reg_cfg[i].reg_offset);
+		u32 shadow_addr;
+
+		if (reg_offset == ar->hw_ce_regs->sr_wr_index_addr)
+			shadow_addr = ath10k_ce_shadow_src_wr_ind_addr(ar, ce_id);
+		else
+			shadow_addr = ath10k_ce_base_address(ar, ce_id) + reg_offset;
+
+		req->shadow_reg_v2[i].addr = lower_32_bits(ar_snoc->mem_pa + shadow_addr);
+	}
+
+	ath10k_dbg(ar, ATH10K_DBG_QMI, "qmi cfg: host_ver_valid=%u tgt_len=%u svc_len=%u shadow_v1=%u shadow_v2_valid=%u shadow_v2_len=%u\n",
+		   req->host_version_valid, req->tgt_cfg_len, req->svc_cfg_len,
+		   req->shadow_reg_valid, req->shadow_reg_v2_valid, req->shadow_reg_v2_len);
+	for (i = 0; i < req->shadow_reg_v2_len; i++)
+		ath10k_dbg(ar, ATH10K_DBG_QMI, "  shadow_v2[%u]: ce%u off=0x%x phys=0x%08x\n",
+			   i,
+			   le16_to_cpu(config->shadow_reg_cfg[i].ce_id),
+			   le16_to_cpu(config->shadow_reg_cfg[i].reg_offset),
+			   req->shadow_reg_v2[i].addr);
+	for (i = 0; i < req->tgt_cfg_len; i++)
+		ath10k_dbg(ar, ATH10K_DBG_QMI, "  tgt ce%u: dir=%u entries=%u bytes_max=%u flags=%u\n",
+			   le32_to_cpu(req->tgt_cfg[i].pipe_num),
+			   le32_to_cpu(req->tgt_cfg[i].pipe_dir),
+			   le32_to_cpu(req->tgt_cfg[i].nentries),
+			   le32_to_cpu(req->tgt_cfg[i].nbytes_max),
+			   le32_to_cpu(req->tgt_cfg[i].flags));
+	for (i = 0; i < req->svc_cfg_len; i++)
+		ath10k_dbg(ar, ATH10K_DBG_QMI, "  svc 0x%x: dir=%u pipe=%u\n",
+			   le32_to_cpu(req->svc_cfg[i].service_id),
+			   le32_to_cpu(req->svc_cfg[i].pipe_dir),
+			   le32_to_cpu(req->svc_cfg[i].pipe_num));
 
 	ret = qmi_send_request(&qmi->qmi_hdl, NULL, &txn,
 			       QMI_WLFW_WLAN_CFG_REQ_V01,

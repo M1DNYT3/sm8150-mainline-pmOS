@@ -264,6 +264,7 @@ void ath10k_ce_dump_registers(struct ath10k *ar,
 
 void ath10k_ce_alloc_rri(struct ath10k *ar);
 void ath10k_ce_free_rri(struct ath10k *ar);
+u32 ath10k_ce_shadow_src_wr_ind_addr(struct ath10k *ar, u32 ce_id);
 
 /* ce_attr.flags values */
 /* Use NonSnooping PCIe accesses? */

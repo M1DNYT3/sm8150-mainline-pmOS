@@ -549,9 +549,11 @@ static int _ath10k_ce_send_nolock_64(struct ath10k_ce_pipe *ce_state,
 		if (ar->hw_params.shadow_reg_support)
 			ath10k_ce_shadow_src_ring_write_index_set(ar, ce_state,
 								  write_index);
-		else
-			ath10k_ce_src_ring_write_index_set(ar, ctrl_addr,
-							   write_index);
+		/* WCN3990 (SNOC) needs both shadow and direct writes.
+		 * Other shadow_reg_support targets use shadow only. */
+		if (!ar->hw_params.shadow_reg_support ||
+		    ar->hif.bus == ATH10K_BUS_SNOC)
+			ath10k_ce_src_ring_write_index_set(ar, ctrl_addr, write_index);
 	}
 
 	src_ring->write_index = write_index;
@@ -1969,3 +1971,11 @@ void ath10k_ce_free_rri(struct ath10k *ar)
 			  ce->paddr_rri);
 }
 EXPORT_SYMBOL(ath10k_ce_free_rri);
+
+u32 ath10k_ce_shadow_src_wr_ind_addr(struct ath10k *ar, u32 ce_id)
+{
+	struct ath10k_ce_pipe ce_state = { .id = ce_id };
+
+	return shadow_sr_wr_ind_addr(ar, &ce_state);
+}
+EXPORT_SYMBOL(ath10k_ce_shadow_src_wr_ind_addr);
