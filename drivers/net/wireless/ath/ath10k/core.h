@@ -949,6 +949,9 @@ struct ath10k_fw_file {
 
 	DECLARE_BITMAP(fw_features, ATH10K_FW_FEATURE_COUNT);
 
+	/* WCN3990 SNOC: firmware is loaded by TrustZone via QMI WLFW */
+	bool use_tz;
+
 	enum ath10k_fw_wmi_op_version wmi_op_version;
 	enum ath10k_fw_htt_op_version htt_op_version;
 

@@ -1613,6 +1613,7 @@ static int ath10k_fw_init(struct ath10k *ar)
 	node = of_get_child_by_name(host_dev->of_node, "wifi-firmware");
 	if (!node) {
 		ar_snoc->use_tz = true;
+		ar->normal_mode_fw.fw_file.use_tz = true;
 		return 0;
 	}
 

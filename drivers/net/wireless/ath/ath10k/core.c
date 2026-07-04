@@ -2209,6 +2209,20 @@ static int ath10k_core_fetch_firmware_files(struct ath10k *ar)
 	int ret, i;
 	char fw_name[100];
 
+	/*
+	 * WCN3990 (SNOC/use_tz): firmware is loaded into the WLAN protection
+	 * domain by TrustZone via QMI WLFW before we get here. There is no
+	 * host-side firmware-N.bin in ath10k container format on these devices.
+	 * Mark NON_BMI directly and skip the file fetch entirely.
+	 */
+	if (ar->normal_mode_fw.fw_file.use_tz) {
+		set_bit(ATH10K_FW_FEATURE_NON_BMI,
+			ar->normal_mode_fw.fw_file.fw_features);
+		ar->normal_mode_fw.fw_file.wmi_op_version =
+			ATH10K_FW_WMI_OP_VERSION_TLV;
+		return 0;
+	}
+
 	/* calibration file is optional, don't check for any errors */
 	ath10k_fetch_cal_file(ar);
 
