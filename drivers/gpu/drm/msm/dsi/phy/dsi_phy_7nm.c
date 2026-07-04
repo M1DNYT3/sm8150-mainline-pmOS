@@ -636,6 +636,22 @@ static int dsi_7nm_pll_restore_state(struct msm_dsi_phy *phy)
 		return ret;
 	}
 
+	/* Start PLL without the power-collapse dig reset from vco_prepare */
+	writel(BIT(0), pll_7nm->phy->base + REG_DSI_7nm_PHY_CMN_PLL_CNTRL);
+	wmb();
+
+	ret = dsi_pll_7nm_lock_status(pll_7nm);
+	if (ret) {
+		DRM_DEV_ERROR(&pll_7nm->phy->pdev->dev,
+			"restore pll lock failed. ret=%d\n", ret);
+		return ret;
+	}
+
+	pll_7nm->phy->pll_on = true;
+	dsi_pll_enable_global_clk(pll_7nm);
+	if (pll_7nm->slave)
+		dsi_pll_enable_global_clk(pll_7nm->slave);
+
 	DBG("DSI PLL%d", pll_7nm->phy->id);
 
 	return 0;
