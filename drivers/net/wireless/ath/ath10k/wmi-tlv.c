@@ -897,16 +897,24 @@ static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 		ath10k_wmi_event_vdev_install_key_complete(ar, skb);
 		break;
 	case WMI_TLV_SERVICE_READY_EVENTID:
+		ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k service_ready rx: ",
+				skb->data, skb->len);
 		ath10k_wmi_event_service_ready(ar, skb);
 		return;
 	case WMI_TLV_READY_EVENTID:
+		ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k ready rx: ",
+				skb->data, skb->len);
 		ath10k_wmi_event_ready(ar, skb);
 		break;
 	case WMI_TLV_SERVICE_AVAILABLE_EVENTID:
 	case WMI_TLV_SERVICE_AVAILABLE_EVENTID_HL3X:
+		ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k service_available rx: ",
+				skb->data, skb->len);
 		ath10k_wmi_event_service_available(ar, skb);
 		break;
 	case WMI_TLV_SERVICE_READY_EXT_EVENTID:
+		ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k service_ready_ext rx: ",
+				skb->data, skb->len);
 		ath10k_wmi_tlv_event_svc_rdy_ext(ar, skb);
 		break;
 	case WMI_TLV_OFFLOAD_BCN_TX_STATUS_EVENTID:
@@ -1187,6 +1195,8 @@ ath10k_wmi_tlv_op_pull_vdev_start_ev(struct ath10k *ar, struct sk_buff *skb,
 	const struct wmi_vdev_start_response_event *ev;
 	int ret;
 
+	ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k vdev_start rx: ",
+			skb->data, skb->len);
 	tb = ath10k_wmi_tlv_parse_alloc(ar, skb->data, skb->len, GFP_ATOMIC);
 	if (IS_ERR(tb)) {
 		ret = PTR_ERR(tb);
@@ -2126,6 +2136,8 @@ static struct sk_buff *ath10k_wmi_tlv_op_gen_init(struct ath10k *ar)
 	ath10k_wmi_tlv_put_host_mem_chunks(ar, chunks);
 
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv init\n");
+	ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k wmi_init tx: ",
+			skb->data, skb->len);
 	return skb;
 }
 
@@ -2365,6 +2377,8 @@ ath10k_wmi_tlv_op_gen_vdev_create(struct ath10k *ar,
 
 done:
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv vdev create\n");
+	ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k vdev_create tx: ",
+			skb->data, skb->len);
 	return skb;
 }
 
@@ -2479,6 +2493,8 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 	ptr += 0;
 
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv vdev start\n");
+	ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k vdev_start tx: ",
+			skb->data, skb->len);
 	return skb;
 }
 
@@ -2822,6 +2838,9 @@ ath10k_wmi_tlv_op_gen_peer_create(struct ath10k *ar, u32 vdev_id,
 	cmd->peer_type = __cpu_to_le32(peer_type);
 	ether_addr_copy(cmd->peer_addr.addr, peer_addr);
 
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		ath10k_dbg_dump(ar, ATH10K_DBG_WMI, NULL, "ath10k peer_create tx: ",
+				skb->data, skb->len);
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv peer create\n");
 	return skb;
 }
