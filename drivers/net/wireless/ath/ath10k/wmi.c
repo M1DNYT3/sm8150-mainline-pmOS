@@ -5790,6 +5790,13 @@ void ath10k_wmi_event_service_available(struct ath10k *ar, struct sk_buff *skb)
 	if (arg.service_map_ext_valid)
 		ath10k_wmi_map_svc_ext(ar, arg.service_map_ext, ar->wmi.svc_map,
 				       __le32_to_cpu(arg.service_map_ext_len));
+
+	/* WCN3990 HL3.x advertises THERM_THROT in the ext bitmap but crashes
+	 * on the quiet mode WMI command. Clear it here so
+	 * ath10k_thermal_set_throttling never sends quiet mode for this device.
+	 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		clear_bit(WMI_SERVICE_THERM_THROT, ar->wmi.svc_map);
 }
 
 static int ath10k_wmi_event_temperature(struct ath10k *ar, struct sk_buff *skb)

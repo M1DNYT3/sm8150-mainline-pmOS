@@ -130,6 +130,11 @@ void ath10k_thermal_set_throttling(struct ath10k *ar)
 
 	lockdep_assert_held(&ar->conf_mutex);
 
+	/* WCN3990 (SNOC) firmware does not implement the thermal quiet-mode
+	 * WMI command; attempting it asserts the firmware. Skip on this bus. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		return;
+
 	if (!test_bit(WMI_SERVICE_THERM_THROT, ar->wmi.svc_map))
 		return;
 
