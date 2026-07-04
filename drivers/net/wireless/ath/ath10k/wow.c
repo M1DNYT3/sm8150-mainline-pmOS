@@ -22,6 +22,22 @@ static const struct wiphy_wowlan_support ath10k_wowlan_support = {
 	.max_pkt_offset = WOW_MAX_PKT_OFFSET,
 };
 
+static bool ath10k_wow_is_supported(struct ath10k *ar)
+{
+	/* WCN3990/snoc firmware honors the WoW WMI sequence (qcacld drives it
+	 * on the same chip) but advertises neither ATH10K_FW_FEATURE_WOWLAN_SUPPORT
+	 * (the snoc/QMI "non-bmi" load path carries no firmware-file feature IEs)
+	 * nor the WMI_SERVICE_WOW service bit. Treat WoW as available on the snoc
+	 * path, consistent with how the rest of the driver already works around
+	 * this firmware's under-reported service map.
+	 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		return true;
+
+	return test_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT,
+			ar->running_fw->fw_file.fw_features);
+}
+
 static int ath10k_wow_vif_cleanup(struct ath10k_vif *arvif)
 {
 	struct ath10k *ar = arvif->ar;
@@ -503,8 +519,7 @@ int ath10k_wow_op_suspend(struct ieee80211_hw *hw,
 
 	mutex_lock(&ar->conf_mutex);
 
-	if (WARN_ON(!test_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT,
-			      ar->running_fw->fw_file.fw_features))) {
+	if (WARN_ON(!ath10k_wow_is_supported(ar))) {
 		ret = 1;
 		goto exit;
 	}
@@ -555,8 +570,7 @@ void ath10k_wow_op_set_wakeup(struct ieee80211_hw *hw, bool enabled)
 	struct ath10k *ar = hw->priv;
 
 	mutex_lock(&ar->conf_mutex);
-	if (test_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT,
-		     ar->running_fw->fw_file.fw_features)) {
+	if (ath10k_wow_is_supported(ar)) {
 		device_set_wakeup_enable(ar->dev, enabled);
 	}
 	mutex_unlock(&ar->conf_mutex);
@@ -569,8 +583,7 @@ int ath10k_wow_op_resume(struct ieee80211_hw *hw)
 
 	mutex_lock(&ar->conf_mutex);
 
-	if (WARN_ON(!test_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT,
-			      ar->running_fw->fw_file.fw_features))) {
+	if (WARN_ON(!ath10k_wow_is_supported(ar))) {
 		ret = 1;
 		goto exit;
 	}
@@ -614,11 +627,15 @@ exit:
 
 int ath10k_wow_init(struct ath10k *ar)
 {
-	if (!test_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT,
-		      ar->running_fw->fw_file.fw_features))
+	if (!ath10k_wow_is_supported(ar))
 		return 0;
 
-	if (WARN_ON(!test_bit(WMI_SERVICE_WOW, ar->wmi.svc_map)))
+	/* snoc/WCN3990 does not advertise WMI_SERVICE_WOW (its base service map
+	 * is under-reported); the firmware honors WoW regardless, so don't gate
+	 * on the service bit there.
+	 */
+	if (ar->hif.bus != ATH10K_BUS_SNOC &&
+	    WARN_ON(!test_bit(WMI_SERVICE_WOW, ar->wmi.svc_map)))
 		return -EINVAL;
 
 	ar->wow.wowlan_support = ath10k_wowlan_support;

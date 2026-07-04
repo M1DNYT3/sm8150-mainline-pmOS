@@ -3913,6 +3913,13 @@ ath10k_wmi_tlv_op_gen_wow_enable(struct ath10k *ar)
 	if (!ar->bus_param.link_can_suspend)
 		cmd->pause_iface_config = __cpu_to_le32(WOW_IFACE_PAUSE_DISABLED);
 
+	/* WCN3990/snoc: qcacld sets the system-suspend flag for system-wide
+	 * suspend WoW; mirror it so the firmware treats this as a system
+	 * suspend rather than a runtime-PM WoW.
+	 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		cmd->flags = __cpu_to_le32(WMI_WOW_FLAG_SYSTEM_SUSPEND_WOW);
+
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv wow enable\n");
 	return skb;
 }

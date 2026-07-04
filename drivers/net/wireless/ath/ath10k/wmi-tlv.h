@@ -2328,6 +2328,9 @@ enum wmi_tlv_wow_interface_cfg {
 	WOW_IFACE_PAUSE_DISABLED
 };
 
+/* wmi_tlv_wow_enable_cmd.flags (subset; values per WMI fw-api wmi_unified.h) */
+#define WMI_WOW_FLAG_SYSTEM_SUSPEND_WOW		0x00000020
+
 struct wmi_tlv_wow_enable_cmd {
 	__le32 enable;
 	__le32 pause_iface_config;
