@@ -1107,10 +1107,28 @@ again:
 
 	/* Check if we support all required features */
 	if (!bitmap_subset(unknown_rates_selectors, sta_selectors, 128)) {
+		DECLARE_BITMAP(missing, 128);
+
+		bitmap_andnot(missing, unknown_rates_selectors,
+			      sta_selectors, 128);
+
+		/*
+		 * Reject hard only if fundamental selectors (HT/VHT) that we
+		 * cannot satisfy are missing.  HE/EHT selectors are for
+		 * backward-compatibility signalling; many WiFi 6/7 APs mark
+		 * them required while still accepting non-HE/EHT clients.
+		 * Let the association phase handle the final decision.
+		 */
+		if (test_bit(BSS_MEMBERSHIP_SELECTOR_HT_PHY, missing) ||
+		    test_bit(BSS_MEMBERSHIP_SELECTOR_VHT_PHY, missing)) {
+			link_id_info(sdata, link_id,
+				     "required basic rate or BSS membership selectors not supported or disabled, rejecting connection\n");
+			ret = -EINVAL;
+			goto free;
+		}
+
 		link_id_info(sdata, link_id,
-			     "required basic rate or BSS membership selectors not supported or disabled, rejecting connection\n");
-		ret = -EINVAL;
-		goto free;
+			     "required HE/EHT BSS membership selectors not supported, attempting connection anyway\n");
 	}
 
 	ieee80211_set_chanreq_ap(sdata, chanreq, conn, ap_chandef);
