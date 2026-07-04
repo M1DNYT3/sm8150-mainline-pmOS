@@ -91,6 +91,14 @@
 	};
 };
 
+&gpu {
+	status = "okay";
+};
+
+&gmu {
+	status = "okay";
+};
+
 &mdss {
 	status = "okay";
 };
