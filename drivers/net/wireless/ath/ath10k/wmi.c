@@ -9589,8 +9589,10 @@ int ath10k_wmi_attach(struct ath10k *ar)
 	INIT_WORK(&ar->radar_confirmation_work,
 		  ath10k_radar_confirmation_work);
 
+	/* WCN3990 (SNOC) uses the by-ref mgmt TX path without the feature bit */
 	if (test_bit(ATH10K_FW_FEATURE_MGMT_TX_BY_REF,
-		     ar->running_fw->fw_file.fw_features)) {
+		     ar->running_fw->fw_file.fw_features) ||
+	    ar->hif.bus == ATH10K_BUS_SNOC) {
 		idr_init(&ar->wmi.mgmt_pending_tx);
 	}
 
@@ -9634,7 +9636,8 @@ static int ath10k_wmi_mgmt_tx_clean_up_pending(int msdu_id, void *ptr,
 void ath10k_wmi_detach(struct ath10k *ar)
 {
 	if (test_bit(ATH10K_FW_FEATURE_MGMT_TX_BY_REF,
-		     ar->running_fw->fw_file.fw_features)) {
+		     ar->running_fw->fw_file.fw_features) ||
+	    ar->hif.bus == ATH10K_BUS_SNOC) {
 		spin_lock_bh(&ar->data_lock);
 		idr_for_each(&ar->wmi.mgmt_pending_tx,
 			     ath10k_wmi_mgmt_tx_clean_up_pending, ar);

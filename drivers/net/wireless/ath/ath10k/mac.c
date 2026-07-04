@@ -4242,8 +4242,12 @@ void ath10k_mgmt_over_wmi_tx_work(struct work_struct *work)
 		if (!skb)
 			break;
 
+		/* WCN3990 (SNOC) firmware uses WMI_MGMT_TX_SEND_CMDID (by-ref)
+		 * but its QMI-loaded firmware carries no feature IEs, so the
+		 * MGMT_TX_BY_REF bit is never set. */
 		if (test_bit(ATH10K_FW_FEATURE_MGMT_TX_BY_REF,
-			     ar->running_fw->fw_file.fw_features)) {
+			     ar->running_fw->fw_file.fw_features) ||
+		    ar->hif.bus == ATH10K_BUS_SNOC) {
 			paddr = dma_map_single(ar->dev, skb->data,
 					       skb->len, DMA_TO_DEVICE);
 			if (dma_mapping_error(ar->dev, paddr)) {
