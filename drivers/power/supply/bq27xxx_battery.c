@@ -1578,8 +1578,23 @@ static int bq27xxx_battery_read_soc(struct bq27xxx_device_info *di)
 	else
 		soc = bq27xxx_read(di, BQ27XXX_REG_SOC, false);
 
-	if (soc < 0)
+	if (soc < 0) {
 		dev_dbg(di->dev, "error reading State-of-Charge\n");
+		return soc;
+	}
+
+	if (soc > 100) {
+		/* Chip returned raw capacity count instead of percentage (uncalibrated).
+		 * Recompute from NominalAvailableCapacity / design capacity. */
+		int nac = bq27xxx_read(di, BQ27XXX_REG_NAC, false);
+		int dcap = di->charge_design_full > 0 ?
+			   di->charge_design_full / 1000 : 0;
+
+		if (nac >= 0 && dcap > 0)
+			soc = clamp_val(nac * 100 / dcap, 0, 100);
+		else
+			return -ENODATA;
+	}
 
 	return soc;
 }
@@ -1637,6 +1652,19 @@ static inline int bq27xxx_battery_read_rc(struct bq27xxx_device_info *di,
 static inline int bq27xxx_battery_read_fcc(struct bq27xxx_device_info *di,
 					   union power_supply_propval *val)
 {
+	int raw = bq27xxx_read(di, BQ27XXX_REG_FCC, false);
+
+	if (raw < 0)
+		return raw;
+
+	/* 0xFFFF means the chip's FCC register is uninitialized (no learning
+	 * cycle completed). Fall back to design capacity so UPower and the
+	 * charge threshold daemon receive a usable value. */
+	if (raw == 0xffff) {
+		val->intval = di->charge_design_full;
+		return 0;
+	}
+
 	return bq27xxx_battery_read_charge(di, BQ27XXX_REG_FCC, val);
 }
 
