@@ -30,6 +30,12 @@
 			no-map;
 		};
 	};
+
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <3588000>;
+		voltage-max-design-microvolt = <4370000>;
+	};
 };
 
 &qupv3_id_2 {
@@ -140,4 +146,18 @@
 &mdss_dsi0_phy {
 	status = "okay";
 	vdds-supply = <&vreg_l5a_0p875>;
+};
+
+&pm8150b_charger {
+	status = "okay";
+	monitored-battery = <&battery>;
+};
+
+&i2c8 {
+	status = "okay";
+
+	fuel-gauge@55 {
+		compatible = "ti,bq27541";
+		reg = <0x55>;
+	};
 };
