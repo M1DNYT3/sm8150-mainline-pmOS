@@ -659,3 +659,7 @@
 &wifi {
 	status = "okay";
 };
+
+&mdss_dp {
+	status = "disabled";
+};

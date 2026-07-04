@@ -10,6 +10,7 @@
 
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/usb/pd.h>
 #include "sm8150-oneplus-common.dtsi"
 
 / {
@@ -168,4 +169,119 @@
 	vdd-1.3-rfa-supply = <&vdda_wcss_adcdac_1>;
 	vdd-3.3-ch0-supply = <&vreg_l11c_3p3>;
 	vdd-3.3-ch1-supply = <&vreg_l10c_3p3>;
+};
+
+/* i2c4 (QUP SE4) lives under qupv3_id_0, which is disabled in the SoC dtsi.
+ * Enable the QUP wrapper too, otherwise the child i2c4 bus never enumerates
+ * and the fsa4480 mux below can't probe (which leaves the Type-C connector
+ * stuck waiting_for_supplier -> no DP-HPD bridge -> DP can't bind -> no fb0). */
+&qupv3_id_0 {
+	status = "okay";
+};
+
+/* USB-C SBU/AUX + orientation mux (fsa4480@42 on QUP SE4 = mainline i2c4),
+ * mirroring sm8150-hdk and Android guacamole. */
+&i2c4 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	typec-mux@42 {
+		compatible = "fcs,fsa4480";
+		reg = <0x42>;
+
+		vcc-supply = <&vreg_bob>;
+		mode-switch;
+		orientation-switch;
+
+		port {
+			fsa4480_sbu_mux: endpoint {
+				remote-endpoint = <&pm8150b_typec_sbu_out>;
+			};
+		};
+	};
+};
+
+/* Enable the DisplayPort controller so the USB-C combo PHY comes up in its
+ * full SS+DP-AltMode form (single coherent lane-mux owner). The board has no
+ * physical DP sink, so DP is advertised over Type-C but never gets HPD and
+ * never trains a link (drm_aux_hpd_bridge_notify is never called). */
+&mdss_dp {
+	status = "okay";
+};
+
+&mdss_dp_out {
+	data-lanes = <0 1>;
+};
+
+&pm8150b_typec {
+	vdd-pdphy-supply = <&vdda_usb_hs_3p1>;
+	status = "okay";
+
+	connector {
+		compatible = "usb-c-connector";
+		power-role = "dual";
+		data-role = "dual";
+		self-powered;
+
+		source-pdos = <PDO_FIXED(5000, 900, PDO_FIXED_DUAL_ROLE |
+					  PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)>;
+		sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE |
+				       PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)>;
+		op-sink-microwatt = <15000000>;
+
+		altmodes {
+			displayport {
+				svid = /bits/ 16 <0xff01>;
+				vdo = <0x00001c46>;
+			};
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				pm8150b_hs_in: endpoint {
+					remote-endpoint = <&usb_1_dwc3_hs>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+				pm8150b_typec_mux_in: endpoint {
+					remote-endpoint = <&usb_1_qmpphy_out>;
+				};
+			};
+
+			port@2 {
+				reg = <2>;
+				pm8150b_typec_sbu_out: endpoint {
+					remote-endpoint = <&fsa4480_sbu_mux>;
+				};
+			};
+		};
+	};
+};
+
+&pm8150b_vbus {
+	status = "okay";
+};
+
+/* Wire QMP combo phy orientation-switch so TCPM sets correct SS lane polarity */
+&usb_1_qmpphy {
+	orientation-switch;
+};
+
+&usb_1_qmpphy_out {
+	remote-endpoint = <&pm8150b_typec_mux_in>;
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+};
+
+&usb_1_dwc3_hs {
+	remote-endpoint = <&pm8150b_hs_in>;
 };
