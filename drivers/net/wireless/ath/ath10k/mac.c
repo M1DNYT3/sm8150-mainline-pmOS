@@ -5951,7 +5951,7 @@ static void ath10k_remove_interface(struct ieee80211_hw *hw,
 		ret = ath10k_wmi_peer_delete(arvif->ar, arvif->vdev_id,
 					     vif->addr);
 		if (ret)
-			ath10k_warn(ar, "failed to submit AP/IBSS self-peer removal on vdev %i: %d\n",
+			ath10k_warn(ar, "failed to submit self-peer removal on vdev %i: %d\n",
 				    arvif->vdev_id, ret);
 
 		ath10k_wait_for_peer_delete_done(ar, arvif->vdev_id,
@@ -5981,7 +5981,7 @@ static void ath10k_remove_interface(struct ieee80211_hw *hw,
 		ret = ath10k_wait_for_peer_deleted(ar, arvif->vdev_id,
 						   vif->addr);
 		if (ret)
-			ath10k_warn(ar, "failed to remove AP self-peer on vdev %i: %d\n",
+			ath10k_warn(ar, "failed to remove self-peer on vdev %i: %d\n",
 				    arvif->vdev_id, ret);
 
 		spin_lock_bh(&ar->data_lock);
@@ -7564,6 +7564,26 @@ static int ath10k_sta_state(struct ieee80211_hw *hw,
 			}
 		}
 
+		if (ar->hif.bus == ATH10K_BUS_SNOC &&
+		    vif->type == NL80211_IFTYPE_STATION) {
+			/* HL.3.2.x (WCN3990 SNOC): assign_vif_chanctx already
+			 * issued WMI_PEER_CREATE for this BSSID before vdev_start
+			 * per the QCACLD HL firmware requirement.  Sending it again
+			 * here causes a firmware assertion in wlan_peer.c:
+			 * wlan_trace_exist_peer_info.  Reuse the pre-created peer
+			 * and set the sta pointer it was missing at chanctx time. */
+			spin_lock_bh(&ar->data_lock);
+			peer = ath10k_peer_find(ar, arvif->vdev_id, sta->addr);
+			if (peer) {
+				peer->sta = sta;
+				arsta->peer_id = find_first_bit(peer->peer_ids,
+								ATH10K_MAX_NUM_PEER_IDS);
+				spin_unlock_bh(&ar->data_lock);
+				goto exit;
+			}
+			spin_unlock_bh(&ar->data_lock);
+		}
+
 		ret = ath10k_peer_create(ar, vif, sta, arvif->vdev_id,
 					 sta->addr, peer_type);
 		if (ret) {
@@ -8997,6 +9017,24 @@ ath10k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
 	if (WARN_ON(arvif->is_started)) {
 		mutex_unlock(&ar->conf_mutex);
 		return -EBUSY;
+	}
+
+	if (arvif->vdev_type == WMI_VDEV_TYPE_STA &&
+	    ar->hif.bus == ATH10K_BUS_SNOC) {
+		/* HL.3.2.x (WCN3990 SNOC) requires the BSS peer to exist before
+		 * WMI_VDEV_START_REQUEST.  This mirrors the QCACLD path:
+		 * lim_process_mlm_post_join_suspend_link -> wma_add_bss_peer_sta
+		 * -> wma_create_peer (fire-and-forget before vdev_start).
+		 * Use full ath10k_peer_create, not fire-and-forget, so HTT
+		 * PEER_MAP completes before vdev_start.  This prevents sta_state
+		 * from issuing a duplicate WMI_PEER_CREATE that would crash the
+		 * firmware (see ath10k_sta_state NOTEXIST->NONE SNOC skip). */
+		ret = ath10k_peer_create(ar, vif, NULL, arvif->vdev_id,
+					 vif->bss_conf.bssid,
+					 WMI_PEER_TYPE_DEFAULT);
+		if (ret)
+			ath10k_warn(ar, "failed to pre-create bss peer %pM for vdev %d: %d\n",
+				    vif->bss_conf.bssid, arvif->vdev_id, ret);
 	}
 
 	ret = ath10k_vdev_start(arvif, &ctx->def);
