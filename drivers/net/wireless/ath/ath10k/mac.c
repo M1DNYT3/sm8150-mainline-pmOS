@@ -2005,6 +2005,51 @@ static int ath10k_mac_vif_setup_ps(struct ath10k_vif *arvif)
 	return 0;
 }
 
+/* Conservative modulated-DTIM sleep schedule (wake every DTIM). Initialising the
+ * firmware scheduler is what clears the assert; values are tunable for power.
+ */
+#define ATH10K_MODDTIM_MAX_LI	10
+#define ATH10K_MODDTIM_CNT	1
+#define ATH10K_DYNDTIM_CNT	5
+
+/* WCN3990/snoc firmware schedules WoW chip-sleep via modulated DTIM
+ * (listen-interval offload): the host must seed these three vdev params at STA
+ * assoc, exactly as qcacld does in wma_add_sta_req_sta_mode. Without them the
+ * firmware sleep state machine asserts (wal_css_sm.c:wal_css_handle_sleep_failure)
+ * on a real modulated-DTIM sleep. snoc-gated: this firmware under-reports its
+ * service map (so we don't test WMI_SERVICE_LISTEN_INTERVAL_OFFLOAD_SUPPORT), and
+ * other ath10k hardware (incl. QCA6174, also wmi-tlv) is left untouched.
+ */
+static void ath10k_mac_vif_set_moddtim(struct ath10k *ar,
+				       struct ath10k_vif *arvif)
+{
+	u32 p_li, p_dyn, p_mod;
+	int r_li = -ENOENT, r_dyn = -ENOENT, r_mod = -ENOENT;
+
+	lockdep_assert_held(&ar->conf_mutex);
+
+	if (ar->hif.bus != ATH10K_BUS_SNOC)
+		return;
+
+	p_li  = ar->wmi.vdev_param->max_li_of_moddtim;
+	p_dyn = ar->wmi.vdev_param->dyndtim_cnt;
+	p_mod = ar->wmi.vdev_param->moddtim_cnt;
+
+	if (p_li != WMI_VDEV_PARAM_UNSUPPORTED)
+		r_li = ath10k_wmi_vdev_set_param(ar, arvif->vdev_id, p_li,
+						 ATH10K_MODDTIM_MAX_LI);
+	if (p_dyn != WMI_VDEV_PARAM_UNSUPPORTED)
+		r_dyn = ath10k_wmi_vdev_set_param(ar, arvif->vdev_id, p_dyn,
+						  ATH10K_DYNDTIM_CNT);
+	if (p_mod != WMI_VDEV_PARAM_UNSUPPORTED)
+		r_mod = ath10k_wmi_vdev_set_param(ar, arvif->vdev_id, p_mod,
+						  ATH10K_MODDTIM_CNT);
+
+	ath10k_dbg(ar, ATH10K_DBG_MAC,
+		   "mac vdev %i moddtim li=%d dyn=%d mod=%d\n",
+		   arvif->vdev_id, r_li, r_dyn, r_mod);
+}
+
 static int ath10k_mac_vif_disable_keepalive(struct ath10k_vif *arvif)
 {
 	struct ath10k *ar = arvif->ar;
@@ -3176,6 +3221,11 @@ static void ath10k_bss_assoc(struct ieee80211_hw *hw,
 			    arvif->bssid, arvif->vdev_id, ret);
 		return;
 	}
+
+	/* Seed the firmware modulated-DTIM sleep schedule so WoW chip-sleep
+	 * doesn't assert (WCN3990/snoc).
+	 */
+	ath10k_mac_vif_set_moddtim(ar, arvif);
 }
 
 static void ath10k_bss_disassoc(struct ieee80211_hw *hw,

@@ -4703,6 +4703,9 @@ static struct wmi_vdev_param_map wmi_tlv_vdev_param_map = {
 	.wmi_vdev_pwrsave_ageout_time = WMI_TLV_VDEV_PWRSAVE_AGEOUT_TIME,
 	.wmi_vdev_host_swba_interval = WMI_TLV_VDEV_HOST_SWBA_INTERVAL,
 	.dtim_period = WMI_TLV_VDEV_PARAM_DTIM_PERIOD,
+	.moddtim_cnt = WMI_TLV_VDEV_PARAM_MODDTIM_CNT,
+	.max_li_of_moddtim = WMI_TLV_VDEV_PARAM_MAX_LI_OF_MODDTIM,
+	.dyndtim_cnt = WMI_TLV_VDEV_PARAM_DYNDTIM_CNT,
 	.wmi_vdev_oc_scheduler_air_time_limit =
 				WMI_TLV_VDEV_OC_SCHEDULER_AIR_TIME_LIMIT,
 	.wds = WMI_TLV_VDEV_PARAM_WDS,

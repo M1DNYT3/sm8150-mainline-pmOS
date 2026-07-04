@@ -551,6 +551,14 @@ enum wmi_tlv_vdev_param {
 	WMI_TLV_VDEV_PARAM_DTIM_POLICY,
 	WMI_TLV_VDEV_PARAM_IBSS_PS_WARMUP_TIME_SECS,
 	WMI_TLV_VDEV_PARAM_IBSS_PS_1RX_CHAIN_IN_ATIM_WINDOW_ENABLE,
+
+	/* Modulated-DTIM / listen-interval-offload sleep schedule (used by
+	 * WCN3990 firmware chip-sleep; explicit values matching the unified WMI
+	 * numbering this enum follows). Seeded at STA assoc, see mac.c.
+	 */
+	WMI_TLV_VDEV_PARAM_MODDTIM_CNT       = 0x7a,
+	WMI_TLV_VDEV_PARAM_MAX_LI_OF_MODDTIM = 0x7b,
+	WMI_TLV_VDEV_PARAM_DYNDTIM_CNT       = 0x7c,
 };
 
 enum wmi_tlv_peer_param {

@@ -5171,6 +5171,9 @@ struct wmi_vdev_param_map {
 	u32 wmi_vdev_pwrsave_ageout_time;
 	u32 wmi_vdev_host_swba_interval;
 	u32 dtim_period;
+	u32 moddtim_cnt;
+	u32 max_li_of_moddtim;
+	u32 dyndtim_cnt;
 	u32 wmi_vdev_oc_scheduler_air_time_limit;
 	u32 wds;
 	u32 atim_window;
