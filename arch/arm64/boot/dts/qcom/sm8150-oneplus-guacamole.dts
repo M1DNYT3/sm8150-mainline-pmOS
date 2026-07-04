@@ -16,40 +16,7 @@
 	model = "OnePlus 7 Pro";
 	compatible = "oneplus,guacamole", "oneplus,oneplus7", "qcom,sm8150";
 
-	aliases {
-		display0 = &framebuffer0;
-	};
-
-	chosen {
-		#address-cells = <2>;
-		#size-cells = <2>;
-		ranges;
-		stdout-path = "display0";
-
-		/*
-		 * hack: Use framebuffer setup by the bootloader for simplefb.
-		 * the address is taken from the bootloader config (strings xbl.img | grep "Display Reserved")
-		 */
-		framebuffer0: framebuffer@9C000000 {
-			compatible = "simple-framebuffer";
-			reg = <0 0x9C000000 0 (1440 * 3120 * 4)>;
-			width = <1440>;
-			height = <3120>;
-			stride = <(1440 * 4)>;
-			format = "a8r8g8b8";
-			status = "okay";
-
-		};
-	};
-
 	reserved-memory {
-	// hack: Bootloader framebuffer memory region
-		fb_mem: memory@a1a10000 {
-			compatible = "removed-dma-pool";
-			no-map;
-			reg = <0 0x9C000000 0 (1440 * 3120 * 4)>;
-		};
-
 		/delete-node/ ramoops@ffc00000;
 
 		ramoops@a9800000 {
@@ -84,4 +51,85 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&tp_irq_active &tp_rst_active &tp_1v8_active>;
 	};
+};
+
+&tlmm {
+	panel_reset_pins: panel-avdd {
+		mux {
+			/* gpio130 = panel AVDD enable; keep high at boot */
+			pins = "gpio130";
+			function = "gpio";
+			drive-strength = <8>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	sde_dsi_active: sde-dsi-active {
+		mux {
+			pins = "gpio6";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio6";
+			drive-strength = <8>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	sde_dsi_suspend: sde-dsi-suspend {
+		mux {
+			pins = "gpio6";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio6";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_mdp {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+	vdda-supply = <&vreg_l3c_1p2>;
+
+	panel: panel@0 {
+		compatible = "oneplus,guacamole-samsung-dsc";
+		reg = <0>;
+
+		vddio-supply = <&vreg_l14a_1p8>;
+		vci-supply = <&vreg_l17a_3p0>;
+
+		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&sde_dsi_active &sde_te_active &panel_reset_pins>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	status = "okay";
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+	vdds-supply = <&vreg_l5a_0p875>;
 };
