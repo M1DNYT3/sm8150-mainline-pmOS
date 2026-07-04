@@ -1950,6 +1950,20 @@ static int ath10k_mac_vif_setup_ps(struct ath10k_vif *arvif)
 
 	lockdep_assert_held(&arvif->ar->conf_mutex);
 
+	/*
+	 * If the firmware crashes during system suspend and the HW re-init in
+	 * the restart path fails ("Hardware became unavailable during restart"),
+	 * mac80211's restart work tears every interface down
+	 * (deauth -> ieee80211_set_disassoc -> config(PS)) against a device that
+	 * is no longer addressable, and walking the half-dismantled vif/HW here
+	 * faults. Powersave is meaningless without a live target and is re-applied
+	 * from the assoc path on a successful restart, so bail out unless the
+	 * device is fully up. Mirrors the ATH10K_STATE_ON guard used by the other
+	 * auxiliary config ops (e.g. ath10k_set_default_unicast_key).
+	 */
+	if (arvif->ar->state != ATH10K_STATE_ON)
+		return 0;
+
 	if (arvif->vif->type != NL80211_IFTYPE_STATION)
 		return 0;
 
