@@ -79,10 +79,10 @@
 		 * it is otherwise possible for an allocation adjacent to the
 		 * rmtfs_mem region to trigger an XPU violation, causing a crash.
 		 */
-		// rmtfs_lower_guard: memory@f2900000 {
-		// 	no-map;
-		// 	reg = <0 0xf2900000 0 0x1000>;
-		// };
+		rmtfs_lower_guard: memory@f2900000 {
+			no-map;
+			reg = <0 0xf2900000 0 0x1000>;
+		};
 		/*
 		 * The rmtfs memory region in downstream is 'dynamically allocated'
 		 * but given the same address every time. Hard code it as this address is
@@ -96,10 +96,44 @@
 			qcom,client-id = <1>;
 			qcom,vmid = <15>;
 		};
-		// rmtfs_upper: memory@f2902000 {
-		// 	no-map;
-		// 	reg = <0 0xf2902000 0 0x1000>;
-		// };
+		rmtfs_upper: memory@f2b01000 {
+			no-map;
+			reg = <0 0xf2b01000 0 0x1000>;
+		};
+
+		/*
+		 * XPU-protected firmware carveouts that the generic sm8150.dtsi
+		 * reservations don't fully cover on OnePlus. Bounds taken from a
+		 * guacamole running FDT (Android: xbl_aop_mem tail, removed_regions
+		 * /modem tail, cdsp_sec_regions) and confirmed against /proc/iomem —
+		 * mainline was handing these to the page allocator. Same SM8150 +
+		 * OnePlus secure firmware across the 7/7T family, so reserve vendor-
+		 * wide. (Correctness fix; not the cause of the heavy-write reset.)
+		 */
+		xbl_aop_pad: memory@85e40000 {
+			no-map;
+			reg = <0 0x85e40000 0 0xc0000>;
+		};
+
+		modem_pad: memory@89b00000 {
+			no-map;
+			reg = <0 0x89b00000 0 0x1c00000>;
+		};
+
+		cdsp_sec_mem: memory@a4c00000 {
+			no-map;
+			reg = <0 0xa4c00000 0 0x3c00000>;
+		};
+
+		ramoops@ffc00000 {
+			compatible = "ramoops";
+			reg = <0x0 0xffc00000 0x0 0x100000>;
+			record-size = <0x1000>;
+			console-size = <0x40000>;
+			msg-size = <0x20000 0x20000>;
+			ecc-size = <16>;
+			no-map;
+		};
 	};
 };
 
