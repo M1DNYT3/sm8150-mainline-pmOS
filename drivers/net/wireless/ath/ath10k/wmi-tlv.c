@@ -760,6 +760,7 @@ static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 		ath10k_wmi_event_ready(ar, skb);
 		break;
 	case WMI_TLV_SERVICE_AVAILABLE_EVENTID:
+	case WMI_TLV_SERVICE_AVAILABLE_EVENTID_HL3X:
 		ath10k_wmi_event_service_available(ar, skb);
 		break;
 	case WMI_TLV_OFFLOAD_BCN_TX_STATUS_EVENTID:
@@ -1856,13 +1857,20 @@ static struct sk_buff *ath10k_wmi_tlv_op_gen_init(struct ath10k *ar)
 	struct wmi_tlv_init_cmd *cmd;
 	struct wmi_tlv_resource_config *cfg;
 	void *chunks;
-	size_t len, chunks_len;
+	size_t len, chunks_len, cfg_len;
 	void *ptr;
+
+	/* HL3.2.x (SNOC) reads the full extended resource_config; other TLV
+	 * firmware keeps the original layout cut at smart_ant_cap. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		cfg_len = sizeof(*cfg);
+	else
+		cfg_len = offsetof(struct wmi_tlv_resource_config, smart_ant_cap);
 
 	chunks_len = ar->wmi.num_mem_chunks *
 		     (sizeof(struct host_memory_chunk_tlv) + sizeof(*tlv));
 	len = (sizeof(*tlv) + sizeof(*cmd)) +
-	      (sizeof(*tlv) + sizeof(*cfg)) +
+	      (sizeof(*tlv) + cfg_len) +
 	      (sizeof(*tlv) + chunks_len);
 
 	skb = ath10k_wmi_alloc_skb(ar, len);
@@ -1880,10 +1888,11 @@ static struct sk_buff *ath10k_wmi_tlv_op_gen_init(struct ath10k *ar)
 
 	tlv = ptr;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_RESOURCE_CONFIG);
-	tlv->len = __cpu_to_le16(sizeof(*cfg));
+	tlv->len = __cpu_to_le16(cfg_len);
 	cfg = (void *)tlv->value;
+	memset(cfg, 0, cfg_len);
 	ptr += sizeof(*tlv);
-	ptr += sizeof(*cfg);
+	ptr += cfg_len;
 
 	tlv = ptr;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_ARRAY_STRUCT);
@@ -1958,7 +1967,9 @@ static struct sk_buff *ath10k_wmi_tlv_op_gen_init(struct ath10k *ar)
 	cfg->num_ocb_vdevs = __cpu_to_le32(0);
 	cfg->num_ocb_channels = __cpu_to_le32(0);
 	cfg->num_ocb_schedules = __cpu_to_le32(0);
-	cfg->host_capab = __cpu_to_le32(WMI_TLV_FLAG_MGMT_BUNDLE_TX_COMPL);
+	/* HL3.2.x asserts on MGMT_BUNDLE_TX_COMPL; don't advertise it on SNOC */
+	if (ar->hif.bus != ATH10K_BUS_SNOC)
+		cfg->host_capab = __cpu_to_le32(WMI_TLV_FLAG_MGMT_BUNDLE_TX_COMPL);
 
 	if (test_bit(WMI_SERVICE_TX_DATA_ACK_RSSI, ar->wmi.svc_map))
 		cfg->host_capab |= __cpu_to_le32(WMI_RSRC_CFG_FLAG_TX_ACK_RSSI);
@@ -2136,23 +2147,74 @@ ath10k_wmi_tlv_op_gen_vdev_create(struct ath10k *ar,
 				  enum wmi_vdev_subtype vdev_subtype,
 				  const u8 mac_addr[ETH_ALEN])
 {
-	struct wmi_vdev_create_cmd *cmd;
+	struct wmi_tlv_vdev_create_cmd *cmd;
+	struct wmi_tlv_vdev_txrx_streams *streams;
 	struct wmi_tlv *tlv;
 	struct sk_buff *skb;
+	size_t cmd_len, streams_len;
+	void *ptr;
 
-	skb = ath10k_wmi_alloc_skb(ar, sizeof(*tlv) + sizeof(*cmd));
+	/* HL3.2.x (SNOC) validates the full fixed_param and wants a
+	 * txrx_streams TLV array appended; other TLV firmware keeps the
+	 * original short command. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC) {
+		cmd_len = sizeof(*cmd);
+		streams_len = sizeof(*tlv) + 2 * (sizeof(*tlv) + sizeof(*streams));
+	} else {
+		cmd_len = offsetof(struct wmi_tlv_vdev_create_cmd,
+				   num_cfg_txrx_streams);
+		streams_len = 0;
+	}
+
+	skb = ath10k_wmi_alloc_skb(ar, sizeof(*tlv) + cmd_len + streams_len);
 	if (!skb)
 		return ERR_PTR(-ENOMEM);
 
-	tlv = (void *)skb->data;
+	ptr = (void *)skb->data;
+
+	tlv = ptr;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_VDEV_CREATE_CMD);
-	tlv->len = __cpu_to_le16(sizeof(*cmd));
+	tlv->len = __cpu_to_le16(cmd_len);
 	cmd = (void *)tlv->value;
+	memset(cmd, 0, cmd_len);
 	cmd->vdev_id = __cpu_to_le32(vdev_id);
 	cmd->vdev_type = __cpu_to_le32(vdev_type);
 	cmd->vdev_subtype = __cpu_to_le32(vdev_subtype);
 	ether_addr_copy(cmd->vdev_macaddr.addr, mac_addr);
 
+	if (ar->hif.bus != ATH10K_BUS_SNOC)
+		goto done;
+
+	/* pdev_id 0 = WMI_PDEV_ID_1ST; WCN3990 is single-radio */
+	cmd->num_cfg_txrx_streams = __cpu_to_le32(2);
+
+	ptr += sizeof(*tlv) + cmd_len;
+
+	/* Outer array TLV containing two wmi_tlv_vdev_txrx_streams entries
+	 * (one per band); advertises the 2x2 MIMO capability of WCN3990. */
+	tlv = ptr;
+	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_ARRAY_STRUCT);
+	tlv->len = __cpu_to_le16(2 * (sizeof(*tlv) + sizeof(*streams)));
+	ptr += sizeof(*tlv);
+
+	tlv = ptr;
+	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_VDEV_TXRX_STREAMS);
+	tlv->len = __cpu_to_le16(sizeof(*streams));
+	streams = (void *)tlv->value;
+	streams->band = __cpu_to_le32(WMI_TLV_CHANNEL_BAND_2G);
+	streams->supported_tx_streams = __cpu_to_le32(ar->num_rf_chains);
+	streams->supported_rx_streams = __cpu_to_le32(ar->num_rf_chains);
+	ptr += sizeof(*tlv) + sizeof(*streams);
+
+	tlv = ptr;
+	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_VDEV_TXRX_STREAMS);
+	tlv->len = __cpu_to_le16(sizeof(*streams));
+	streams = (void *)tlv->value;
+	streams->band = __cpu_to_le32(WMI_TLV_CHANNEL_BAND_5G);
+	streams->supported_tx_streams = __cpu_to_le32(ar->num_rf_chains);
+	streams->supported_rx_streams = __cpu_to_le32(ar->num_rf_chains);
+
+done:
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wmi tlv vdev create\n");
 	return skb;
 }
@@ -2187,7 +2249,7 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 	struct wmi_channel *ch;
 	struct wmi_tlv *tlv;
 	struct sk_buff *skb;
-	size_t len;
+	size_t len, cmd_len;
 	void *ptr;
 	u32 flags = 0;
 
@@ -2196,7 +2258,16 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 	if (WARN_ON(arg->ssid_len > sizeof(cmd->ssid.ssid)))
 		return ERR_PTR(-EINVAL);
 
-	len = (sizeof(*tlv) + sizeof(*cmd)) +
+	/* HL3.2.x (SNOC) validates the full fixed_param size; a short struct
+	 * fails vdev_start with status 0xFFFFFFFF. Other TLV firmware keeps
+	 * the original layout cut at preferred_tx_streams. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		cmd_len = sizeof(*cmd);
+	else
+		cmd_len = offsetof(struct wmi_tlv_vdev_start_cmd,
+				   preferred_tx_streams);
+
+	len = (sizeof(*tlv) + cmd_len) +
 	      (sizeof(*tlv) + sizeof(*ch)) +
 	      (sizeof(*tlv) + 0);
 	skb = ath10k_wmi_alloc_skb(ar, len);
@@ -2207,13 +2278,16 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 		flags |= WMI_VDEV_START_HIDDEN_SSID;
 	if (arg->pmf_enabled)
 		flags |= WMI_VDEV_START_PMF_ENABLED;
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		flags |= WMI_TLV_VDEV_START_LDPC_RX_ENABLED;
 
 	ptr = (void *)skb->data;
 
 	tlv = ptr;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_VDEV_START_REQUEST_CMD);
-	tlv->len = __cpu_to_le16(sizeof(*cmd));
+	tlv->len = __cpu_to_le16(cmd_len);
 	cmd = (void *)tlv->value;
+	memset(cmd, 0, cmd_len);
 	cmd->vdev_id = __cpu_to_le32(arg->vdev_id);
 	cmd->bcn_intval = __cpu_to_le32(arg->bcn_intval);
 	cmd->dtim_period = __cpu_to_le32(arg->dtim_period);
@@ -2221,6 +2295,11 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 	cmd->bcn_tx_rate = __cpu_to_le32(arg->bcn_tx_rate);
 	cmd->bcn_tx_power = __cpu_to_le32(arg->bcn_tx_power);
 	cmd->disable_hw_ack = __cpu_to_le32(arg->disable_hw_ack);
+	if (ar->hif.bus == ATH10K_BUS_SNOC) {
+		/* 2x2 MIMO; ar->num_rf_chains set from service_ready */
+		cmd->preferred_tx_streams = __cpu_to_le32(ar->num_rf_chains);
+		cmd->preferred_rx_streams = __cpu_to_le32(ar->num_rf_chains);
+	}
 
 	if (arg->ssid) {
 		cmd->ssid.ssid_len = __cpu_to_le32(arg->ssid_len);
@@ -2228,7 +2307,7 @@ ath10k_wmi_tlv_op_gen_vdev_start(struct ath10k *ar,
 	}
 
 	ptr += sizeof(*tlv);
-	ptr += sizeof(*cmd);
+	ptr += cmd_len;
 
 	tlv = ptr;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_CHANNEL);
@@ -2280,18 +2359,28 @@ ath10k_wmi_tlv_op_gen_vdev_up(struct ath10k *ar, u32 vdev_id, u32 aid,
 			      const u8 *bssid)
 
 {
-	struct wmi_vdev_up_cmd *cmd;
+	struct wmi_tlv_vdev_up_cmd *cmd;
 	struct wmi_tlv *tlv;
 	struct sk_buff *skb;
+	size_t cmd_len;
 
-	skb = ath10k_wmi_alloc_skb(ar, sizeof(*tlv) + sizeof(*cmd));
+	/* HL3.2.x (SNOC) validates the full fixed_param size; other TLV
+	 * firmware keeps the original layout cut at trans_bssid. The new
+	 * fields are all zero for a non-MBSSID STA. */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		cmd_len = sizeof(*cmd);
+	else
+		cmd_len = offsetof(struct wmi_tlv_vdev_up_cmd, trans_bssid);
+
+	skb = ath10k_wmi_alloc_skb(ar, sizeof(*tlv) + cmd_len);
 	if (!skb)
 		return ERR_PTR(-ENOMEM);
 
 	tlv = (void *)skb->data;
 	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_VDEV_UP_CMD);
-	tlv->len = __cpu_to_le16(sizeof(*cmd));
+	tlv->len = __cpu_to_le16(cmd_len);
 	cmd = (void *)tlv->value;
+	memset(cmd, 0, cmd_len);
 	cmd->vdev_id = __cpu_to_le32(vdev_id);
 	cmd->vdev_assoc_id = __cpu_to_le32(aid);
 	ether_addr_copy(cmd->vdev_bssid.addr, bssid);

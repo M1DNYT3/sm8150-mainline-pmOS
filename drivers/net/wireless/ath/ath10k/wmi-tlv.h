@@ -297,6 +297,8 @@ enum wmi_tlv_event_id {
 	WMI_TLV_SERVICE_READY_EVENTID = 0x1,
 	WMI_TLV_READY_EVENTID,
 	WMI_TLV_SERVICE_AVAILABLE_EVENTID,
+	/* HL.3.x firmware (WCN3990) uses this ID for service_available */
+	WMI_TLV_SERVICE_AVAILABLE_EVENTID_HL3X = 0x3A001,
 	WMI_TLV_SCAN_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_SCAN),
 	WMI_TLV_PDEV_TPC_CONFIG_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_PDEV),
 	WMI_TLV_CHAN_INFO_EVENTID,
@@ -1786,6 +1788,21 @@ struct wmi_tlv_resource_config {
 	__le32 num_ocb_channels;
 	__le32 num_ocb_schedules;
 	__le32 host_capab;
+	/* Fields below extend to match wmi_resource_config in fw-api/fw/wmi_unified.h:3934.
+	 * HL3.2.x firmware reads the full struct at fixed offsets; send zeros for unused
+	 * fields. use_pdev_id stays 0 (legacy MAC_id mode): ath10k sends pdev_id=0 in
+	 * all commands, which in legacy mode maps to MAC 0 = first radio. Non-SNOC
+	 * targets keep the original TLV length (cut at smart_ant_cap). */
+	__le32 smart_ant_cap;
+	__le32 BK_Minfree;
+	__le32 BE_Minfree;
+	__le32 VI_Minfree;
+	__le32 VO_Minfree;
+	__le32 alloc_frag_desc_for_data_pkt;
+	__le32 num_ns_ext_tuples_cfg;
+	__le32 bpf_instruction_size;
+	__le32 max_bssid_rx_filters;
+	__le32 use_pdev_id;
 } __packed;
 
 /* structure describing host memory chunk. */
@@ -1880,6 +1897,73 @@ struct wmi_tlv_vdev_start_cmd {
 	__le32 bcn_tx_power;
 	__le32 num_noa_descr;
 	__le32 disable_hw_ack;
+	/* Fields below extend to match wmi_vdev_start_request_cmd_fixed_param
+	 * in fw-api/fw/wmi_unified.h:17565. HL3.2.x validates TLV len against
+	 * the full fixed_param size; a short struct causes status 0xFFFFFFFF.
+	 * Non-SNOC targets keep the original TLV length (cut at
+	 * preferred_tx_streams). */
+	__le32 preferred_tx_streams;
+	__le32 preferred_rx_streams;
+	__le32 he_ops;
+	__le32 cac_duration_ms;
+	__le32 regdomain;
+	__le32 min_data_rate;
+	__le32 mbss_capability_flags;
+	__le32 vdevid_trans;
+	__le32 eht_ops;
+	__le32 puncture_20mhz_bitmap;
+	__le32 mbssid_multi_group_flag;
+	__le32 mbssid_multi_group_id;
+	__le32 target_tsf_us_lo;
+	__le32 target_tsf_us_hi;
+} __packed;
+
+/* Required by HL3.2.x firmware: enables LDPC RX on the vdev.
+ * QCACLD-3.0 sets this unconditionally (WMI_UNIFIED_VDEV_START_LDPC_RX_ENABLED). */
+#define WMI_TLV_VDEV_START_LDPC_RX_ENABLED	BIT(3)
+
+/* TLV view of wmi_vdev_create_cmd extended to the full
+ * wmi_vdev_create_cmd_fixed_param (fw-api/fw/wmi_unified.h:16640).
+ * num_cfg_txrx_streams counts the wmi_tlv_vdev_txrx_streams entries appended
+ * as a TLV array; pdev_id 0 = WMI_PDEV_ID_1ST (single-radio WCN3990).
+ * Non-SNOC targets keep the original TLV length (cut at num_cfg_txrx_streams). */
+struct wmi_tlv_vdev_create_cmd {
+	__le32 vdev_id;
+	__le32 vdev_type;
+	__le32 vdev_subtype;
+	struct wmi_mac_addr vdev_macaddr;
+	__le32 num_cfg_txrx_streams;
+	__le32 pdev_id;
+	__le32 flags;
+	__le32 vdevid_trans;
+	__le32 vdev_stats_id_valid;
+	__le32 vdev_stats_id;
+} __packed;
+
+/* Per-band TX/RX stream capability appended to vdev_create TLV.
+ * Mirrors wmi_vdev_txrx_streams in fw-api/fw/wmi_unified.h:16681. */
+struct wmi_tlv_vdev_txrx_streams {
+	__le32 band;                  /* WMI_TLV_CHANNEL_BAND_2G or _5G */
+	__le32 supported_tx_streams;
+	__le32 supported_rx_streams;
+} __packed;
+
+#define WMI_TLV_CHANNEL_BAND_2G 1
+#define WMI_TLV_CHANNEL_BAND_5G 2
+
+/* TLV view of wmi_vdev_up_cmd extended to the full
+ * wmi_vdev_up_cmd_fixed_param (fw-api/fw/wmi_unified.h:17674). HL3.2.x
+ * validates TLV len against the full fixed_param size. All new fields are
+ * zero for a non-MBSSID STA. Non-SNOC targets keep the original TLV length
+ * (cut at trans_bssid). */
+struct wmi_tlv_vdev_up_cmd {
+	__le32 vdev_id;
+	__le32 vdev_assoc_id;
+	struct wmi_mac_addr vdev_bssid;
+	struct wmi_mac_addr trans_bssid;
+	__le32 profile_idx;
+	__le32 profile_num;
+	__le32 vdev_up_flags;
 } __packed;
 
 enum {
