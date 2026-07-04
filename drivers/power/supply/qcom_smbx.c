@@ -267,6 +267,7 @@ static enum power_supply_property smb_properties[] = {
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_USB_TYPE,
+	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX,
 };
 
 static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
@@ -625,6 +626,15 @@ static int smb_get_property(struct power_supply *psy,
 		return smb_get_prop_health(chip, &val->intval);
 	case POWER_SUPPLY_PROP_USB_TYPE:
 		return smb_apsd_get_charger_type(chip, &val->intval);
+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX: {
+		unsigned int reg;
+		ret = regmap_read(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG, &reg);
+		if (ret)
+			return ret;
+		val->intval = (reg & FLOAT_VOLTAGE_SETTING_MASK) == 0 ? 0 :
+			      ((reg & FLOAT_VOLTAGE_SETTING_MASK) - 1) * 7500 + 3487500;
+		return 0;
+	}
 	default:
 		dev_err(chip->dev, "invalid property: %d\n", psp);
 		return -EINVAL;
@@ -643,6 +653,19 @@ static int smb_set_property(struct power_supply *psy,
 					  USBIN_SUSPEND_BIT, !val->intval);
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		return smb_set_current_limit(chip, val->intval);
+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX: {
+		int reg;
+
+		/* Never allow a float voltage above the battery design maximum */
+		if (val->intval < 3487500 ||
+		    val->intval > chip->batt_info->voltage_max_design_uv)
+			return -EINVAL;
+		reg = (val->intval - 3487500) / 7500 + 1;
+		if (reg > 0xff)
+			return -EINVAL;
+		return regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+					  FLOAT_VOLTAGE_SETTING_MASK, reg);
+	}
 	default:
 		dev_err(chip->dev, "No setter for property: %d\n", psp);
 		return -EINVAL;
@@ -655,6 +678,7 @@ static int smb_property_is_writable(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
 		return 1;
 	default:
 		return 0;
